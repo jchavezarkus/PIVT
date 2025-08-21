@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pre-Ingest Validation Tool (PIVT)</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Pre-Ingest Validation Tool (PIVT)</h1>
+            <p>Validate hospital data files before processing</p>
+        </header>
+
+        <main>
+            <div class="upload-section">
+                <h2>Placement File Validation</h2>
+                <p>Upload CSV or XLSX files for placement validation</p>
+                <form id="placementForm" enctype="multipart/form-data">
+                    <div class="file-input-wrapper">
+                        <input type="file" id="placementFile" name="file" accept=".csv,.xlsx" required>
+                        <label for="placementFile">Choose Placement File</label>
+                    </div>
+                    <button type="submit">Validate Placement File</button>
+                </form>
+            </div>
+
+            <div class="upload-section">
+                <h2>Claim File Validation</h2>
+                <p>Upload TXT or EDI files in EDI 837 format</p>
+                <form id="claimForm" enctype="multipart/form-data">
+                    <div class="file-input-wrapper">
+                        <input type="file" id="claimFile" name="file" accept=".txt,.edi" required>
+                        <label for="claimFile">Choose Claim File</label>
+                    </div>
+                    <button type="submit">Validate Claim File</button>
+                </form>
+            </div>
+
+            <div id="loading" class="loading hidden">
+                <div class="spinner"></div>
+                <p>Validating file...</p>
+            </div>
+
+            <div id="results" class="results hidden">
+                <div id="successMessage" class="success-message hidden">
+                    <h3>✓ Validation Successful</h3>
+                    <p id="successText"></p>
+                </div>
+
+                <div id="errorSection" class="error-section hidden">
+                    <div class="error-header">
+                        <h3>❌ Validation Errors Found</h3>
+                        <p>Found <span id="errorCount">0</span> error(s) in the file</p>
+                        <button id="downloadBtn" class="download-btn">Download Error Report (CSV)</button>
+                    </div>
+                    <div class="table-wrapper">
+                        <table id="errorTable">
+                            <thead>
+                                <tr>
+                                    <th>Row/Line Number</th>
+                                    <th>Field/Segment</th>
+                                    <th>Error Message</th>
+                                </tr>
+                            </thead>
+                            <tbody id="errorTableBody">
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        let currentErrors = [];
+
+        document.getElementById('placementForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            validateFile('/validate_placement', 'placementFile');
+        });
+
+        document.getElementById('claimForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            validateFile('/validate_claim', 'claimFile');
+        });
+
+        document.getElementById('downloadBtn').addEventListener('click', function() {
+            downloadErrors();
+        });
+
+        function validateFile(endpoint, fileInputId) {
+            const fileInput = document.getElementById(fileInputId);
+            const file = fileInput.files[0];
+
+            if (!file) {
+                alert('Please select a file');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            showLoading();
+            hideResults();
+
+            fetch(endpoint, {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                hideLoading();
+                
+                if (data.error) {
+                    alert('Error: ' + data.error);
+                    return;
+                }
+
+                if (data.success) {
+                    showSuccess(data.message);
+                } else {
+                    showErrors(data.errors, data.error_count);
+                }
+            })
+            .catch(error => {
+                hideLoading();
+                alert('Error: ' + error.message);
+            });
+        }
+
+        function showLoading() {
+            document.getElementById('loading').classList.remove('hidden');
+        }
+
+        function hideLoading() {
+            document.getElementById('loading').classList.add('hidden');
+        }
+
+        function showResults() {
+            document.getElementById('results').classList.remove('hidden');
+        }
+
+        function hideResults() {
+            document.getElementById('results').classList.add('hidden');
+            document.getElementById('successMessage').classList.add('hidden');
+            document.getElementById('errorSection').classList.add('hidden');
+        }
+
+        function showSuccess(message) {
+            showResults();
+            document.getElementById('successMessage').classList.remove('hidden');
+            document.getElementById('successText').textContent = message;
+        }
+
+        function showErrors(errors, errorCount) {
+            currentErrors = errors;
+            showResults();
+            document.getElementById('errorSection').classList.remove('hidden');
+            document.getElementById('errorCount').textContent = errorCount;
+
+            const tbody = document.getElementById('errorTableBody');
+            tbody.innerHTML = '';
+
+            errors.forEach(error => {
+                const row = tbody.insertRow();
+                row.insertCell(0).textContent = error.row;
+                row.insertCell(1).textContent = error.field;
+                row.insertCell(2).textContent = error.message;
+            });
+        }
+
+        function downloadErrors() {
+            if (currentErrors.length === 0) {
+                alert('No errors to download');
+                return;
+            }
+
+            fetch('/download_errors', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ errors: currentErrors })
+            })
+            .then(response => response.blob())
+            .then(blob => {
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = url;
+                a.download = 'validation_errors.csv';
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(url);
+                document.body.removeChild(a);
+            })
+            .catch(error => {
+                alert('Error downloading file: ' + error.message);
+            });
+        }
+
+        // File input styling
+        document.querySelectorAll('input[type="file"]').forEach(input => {
+            input.addEventListener('change', function() {
+                const label = this.nextElementSibling;
+                if (this.files.length > 0) {
+                    label.textContent = this.files[0].name;
+                    label.classList.add('file-selected');
+                } else {
+                    label.textContent = label.getAttribute('data-original') || 'Choose File';
+                    label.classList.remove('file-selected');
+                }
+            });
+        });
+    </script>
+</body>
+</html>

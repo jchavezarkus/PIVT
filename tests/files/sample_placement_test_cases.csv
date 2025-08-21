@@ -1,0 +1,6 @@
+hospital_id,patient_id,admission_date,discharge_date,diagnosis_code,procedure_code
+,P12345,2024-01-15,2024-01-20,Z51.11,99213
+H001,,2024-01-16,2024-01-18,I10,99214
+H002,P12347,invalid-date,2024-01-22,E11.9,99215
+H003,P12348,2024-01-20,2024-01-19,INVALID,99216
+H004,P12349,2024-01-21,2024-01-25,,
